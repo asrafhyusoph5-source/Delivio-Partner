@@ -107,7 +107,8 @@ service cloud.firestore {
         || (want == 'motorcycle' && have == 'motorcycle')
         || (want != 'sedan' && want != 'motorcycle' && want == have);
     }
-    function riderMayTake(svc, veh) {
+    function riderMayTake(svcRaw, veh) {
+      let svc = svcRaw.lower();
       return (riderDoc().get('allowedServices', []).size() == 0
               || riderDoc().get('allowedServices', []).hasAny([svc])
               || (svc == 'request_rider' && riderDoc().get('allowedServices', []).hasAny(['instant']))
@@ -124,7 +125,7 @@ service cloud.firestore {
     function cityServiceOn(cid, svc) {
       return cid == null || cid == ''
         || !exists(/databases/$(db)/documents/cities/$(cid))
-        || get(/databases/$(db)/documents/cities/$(cid)).data.get('services', {}).get(svc, true) == true;
+        || get(/databases/$(db)/documents/cities/$(cid)).data.get('services', {}).get(svc, true) != false;
     }
     function merchantAccepting(mid) {
       return mid == null
@@ -379,7 +380,7 @@ service cloud.firestore {
         || resource.data.merchantId == request.auth.uid
         || (resource.data.get('merchantId', null) != null && canManage(resource.data.merchantId))
         || resource.data.get('riderId', null) == request.auth.uid
-        || (isRider() && resource.data.get('riderId', null) == null
+        || (isRider() && (resource.data.get('riderId', null) == null || resource.data.get('riderId', null) == '')
             && resource.data.status in ['Placed Order', 'Preparing', 'Ready'])
         || isBackoffice());
       allow create: if orderTimesOkC() && (isAdmin() || signedIn() && (
@@ -465,7 +466,7 @@ service cloud.firestore {
             && (request.resource.data.status.lower() != 'completed' || resource.data.get('fulfillment', 'delivery') == 'pickup')
             && !touches(['customerId','merchantId','serviceType','items','fees','paymentMethod','cityId','createdAt','riderId','riderName','riderPhone','riderLocation','dispatch','deliveryOption','excludeRiderIds','splitOf','splitOut','isSplitChild','orderNumber']))
         || (isActiveRider()
-            && resource.data.get('riderId', null) == null
+            && (resource.data.get('riderId', null) == null || resource.data.get('riderId', null) == '')
             && resource.data.status in ['Placed Order', 'Preparing', 'Ready']
             && resource.data.get('fulfillment', 'delivery') != 'pickup'
             && riderMayTake(resource.data.get('serviceType', ''), resource.data.get('vehicleType', ''))
