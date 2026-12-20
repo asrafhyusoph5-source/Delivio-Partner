@@ -1,3 +1,4 @@
+// DELIVIO RULES VERSION v44 (null-safe rider claim helpers, removed v43 debug bypass).
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -6,8 +7,10 @@ service cloud.firestore {
     function myDoc() { return get(/databases/$(db)/documents/users/$(request.auth.uid)).data; }
     function myRole() {
       return hasDoc()
-        ? myDoc().get('role', 'none').lower()
-        : (signedIn() ? request.auth.token.get('role', 'none').lower() : 'none');
+        ? ((myDoc().get('role', 'none') is string) ? myDoc().get('role', 'none').lower() : 'none')
+        : (signedIn() && (request.auth.token.get('role', 'none') is string)
+            ? request.auth.token.get('role', 'none').lower()
+            : 'none');
     }
     function isAdmin() { return myRole() == 'admin'; }
     function isRider() { return myRole() == 'rider'; }
@@ -107,15 +110,19 @@ service cloud.firestore {
         || (want == 'motorcycle' && have == 'motorcycle')
         || (want != 'sedan' && want != 'motorcycle' && want == have);
     }
-    function riderMayTake(svcRaw, veh) {
-      let svc = svcRaw.lower();
-      return (riderDoc().get('allowedServices', []).size() == 0
-              || riderDoc().get('allowedServices', []).hasAny([svc])
-              || (svc == 'request_rider' && riderDoc().get('allowedServices', []).hasAny(['instant']))
-              || (svc == 'instant' && riderDoc().get('allowedServices', []).hasAny(['request_rider'])))
-        && (svc != 'taxi' || veh.lower() == riderDoc().get('vehicleType', '').lower())
-        && (svc != 'parcel'
-            || parcelVehicleOk(veh.lower(), riderDoc().get('vehicleType', '').lower()));
+    function riderMayTake(svcRaw, vehRaw) {
+      let svc = (svcRaw is string) ? svcRaw.lower() : '';
+      let veh = (vehRaw is string) ? vehRaw.lower() : '';
+      let allowedRaw = riderDoc().get('allowedServices', []);
+      let allowed = (allowedRaw is list) ? allowedRaw : [];
+      let riderVehRaw = riderDoc().get('vehicleType', '');
+      let riderVeh = (riderVehRaw is string) ? riderVehRaw.lower() : '';
+      return (allowed.size() == 0
+              || allowed.hasAny([svc])
+              || (svc == 'request_rider' && allowed.hasAny(['instant']))
+              || (svc == 'instant' && allowed.hasAny(['request_rider'])))
+        && (svc != 'taxi' || veh == riderVeh)
+        && (svc != 'parcel' || parcelVehicleOk(veh, riderVeh));
     }
     function merchantLinkedCustomerUid() {
       return isMerchant() && exists(/databases/$(db)/documents/merchants/$(request.auth.uid))
@@ -123,9 +130,13 @@ service cloud.firestore {
         : '';
     }
     function cityServiceOn(cid, svc) {
+      let services = (cid != null && cid != '' && exists(/databases/$(db)/documents/cities/$(cid)))
+        ? get(/databases/$(db)/documents/cities/$(cid)).data.get('services', {})
+        : {};
       return cid == null || cid == ''
         || !exists(/databases/$(db)/documents/cities/$(cid))
-        || get(/databases/$(db)/documents/cities/$(cid)).data.get('services', {}).get(svc, true) != false;
+        || !(services is map)
+        || services.get(svc, true) != false;
     }
     function merchantAccepting(mid) {
       return mid == null
@@ -148,8 +159,11 @@ service cloud.firestore {
       return get(/databases/$(db)/documents/merchants/$(mid)).data.get('status', 'active') == 'active';
     }
     function isActiveRider() {
+      let riderStatusRaw = exists(/databases/$(db)/documents/riders/$(request.auth.uid))
+        ? get(/databases/$(db)/documents/riders/$(request.auth.uid)).data.get('status', 'active')
+        : '';
       return isRider() && exists(/databases/$(db)/documents/riders/$(request.auth.uid))
-        && get(/databases/$(db)/documents/riders/$(request.auth.uid)).data.get('status', 'active').lower() == 'active';
+        && (riderStatusRaw == null || (riderStatusRaw is string && riderStatusRaw.lower() == 'active'));
     }
     function touches(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasAny(keys); }
     function onlyChanges(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
@@ -468,11 +482,11 @@ service cloud.firestore {
         || (isActiveRider()
             && (resource.data.get('riderId', null) == null || resource.data.get('riderId', null) == '')
             && resource.data.status in ['Placed Order', 'Preparing', 'Ready']
-            && resource.data.get('fulfillment', 'delivery') != 'pickup'
+            && (resource.data.get('fulfillment', 'delivery') == null || resource.data.get('fulfillment', 'delivery') != 'pickup')
             && riderMayTake(resource.data.get('serviceType', ''), resource.data.get('vehicleType', ''))
             && cityServiceOn(resource.data.get('cityId', null), resource.data.get('serviceType', ''))
-            && !(request.auth.uid in resource.data.get('excludeRiderIds', []))
-            && resource.data.get('onHold', false) == false
+            && (!(resource.data.get('excludeRiderIds', []) is list) || !(request.auth.uid in resource.data.get('excludeRiderIds', [])))
+            && (resource.data.get('onHold', false) == null || resource.data.get('onHold', false) == false)
             && (resource.data.get('paymentMethod', '') != 'cod' || myDoc().get('walletBalance', 0) >= 0)
             && request.resource.data.get('riderId', null) == request.auth.uid
             && request.resource.data.status in ['Placed Order', 'Preparing', 'Ready',
