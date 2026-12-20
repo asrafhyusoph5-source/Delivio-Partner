@@ -628,6 +628,7 @@ class MainActivity : ComponentActivity() {
                             onBack = { viewModel.closeOrderDetail() },
                             onAccept = { viewModel.openPrepTimePicker(it) },
                             onReject = { viewModel.openRejectDialog(it) },
+                            onCancel = { viewModel.cancelOrder(it.id, "Merchant cancelled order") },
                             onSetReady = { viewModel.setOrderReady(it.id) },
                             onRequestRider = { viewModel.openRequestRider(it) },
                             onPrintReceipt = { viewModel.openReceiptPreview(it) },
@@ -1047,10 +1048,11 @@ class MainActivity : ComponentActivity() {
 
                 // 2. Reject Order Dialog
                 rejectOrderTarget?.let { target ->
+                    val liveTarget = orders.find { it.id == target.id } ?: target
                     RejectOrderDialog(
-                        order = target,
+                        order = liveTarget,
                         onConfirm = { reason ->
-                            viewModel.confirmRejectOrder(target.id, reason)
+                            viewModel.confirmRejectOrder(liveTarget.id, reason)
                         },
                         onDismiss = {
                             viewModel.closeRejectDialog()

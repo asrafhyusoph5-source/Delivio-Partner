@@ -133,39 +133,30 @@ fun DeliveryOptionChip(
     deliveryOption: String,
     modifier: Modifier = Modifier
 ) {
-    val norm = when {
-        deliveryOption.contains("saver", ignoreCase = true) -> "Saver"
-        deliveryOption.contains("standard", ignoreCase = true) -> "Standard"
-        else -> "Priority" // missing or default is Priority
-    }
-
-    val (bgColor, textColor, icon) = when (norm) {
-        "Saver" -> Triple(Color(0xFFDCFCE7), Color(0xFF15803D), Icons.Default.Savings)
-        "Standard" -> Triple(Color(0xFFE0F2FE), Color(0xFF0369A1), Icons.AutoMirrored.Filled.DirectionsBike)
-        else -> Triple(Color(0xFFFEF3C7), Color(0xFFB45309), Icons.Default.Bolt)
-    }
+    if (!deliveryOption.trim().equals("priority", ignoreCase = true)) return
 
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = bgColor,
-        modifier = modifier.testTag("delivery_option_chip_${norm.lowercase()}")
+        color = Color(0xFFFEF3C7),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
+        modifier = modifier.testTag("delivery_option_chip_priority")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = textColor,
+                imageVector = Icons.Default.Bolt,
+                contentDescription = "Priority order",
+                tint = Color(0xFFB45309),
                 modifier = Modifier.size(13.dp)
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(3.dp))
             Text(
-                text = norm,
+                text = "PRIORITY",
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = textColor
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFFB45309)
             )
         }
     }
@@ -328,11 +319,25 @@ fun OrdersScreen(
     }
 
     if (orderToCancel != null) {
+        val targetOrder = orderToCancel
+        val hasRider = targetOrder?.hasAssignedRider == true
         AlertDialog(
             onDismissRequest = { orderToCancel = null },
-            title = { Text("Cancel Scheduled Order?", fontWeight = FontWeight.Bold) },
+            title = {
+                Text(
+                    if (hasRider) "A rider is already on the way"
+                    else "Cancel Order?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
             text = {
-                Text("Are you sure you want to cancel scheduled order ${orderToCancel?.formattedOrderNumber}?")
+                Text(
+                    if (hasRider) {
+                        "A rider is already on the way for order ${targetOrder?.formattedOrderNumber}. Are you sure you want to cancel it? The rider will be released automatically."
+                    } else {
+                        "Are you sure you want to cancel order ${targetOrder?.formattedOrderNumber}?"
+                    }
+                )
             },
             confirmButton = {
                 Button(
@@ -341,9 +346,10 @@ fun OrdersScreen(
                         orderToCancel = null
                         target?.let { onCancelOrderClick(it) }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_cancel_order_btn")
                 ) {
-                    Text("Cancel Order")
+                    Text(if (hasRider) "Cancel Anyway" else "Cancel Order")
                 }
             },
             dismissButton = {
@@ -745,7 +751,7 @@ private fun SummaryStripItem(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun OrderCard(
     order: Order,
@@ -938,16 +944,46 @@ fun OrderCard(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // ==============================================================
-                // 2. CHIPS ROW: Fulfillment, Scheduled, Payment, Delivery Option
+                // 2. CHIPS ROW: Fulfillment, Priority, Scheduled, Payment
                 // ==============================================================
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FulfillmentChip(order = order)
+
+                    // Delivery option chip (PRIORITY only) or INSTANT right next to fulfillment so it's never clipped
+                    if (!order.isPickUp) {
+                        if (order.serviceType.equals("request_rider", ignoreCase = true)) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFFEF08A),
+                                modifier = Modifier.testTag("instant_chip_${order.id}")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = "Instant Delivery",
+                                        tint = Color(0xFF1A1A1A),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "INSTANT",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF1A1A1A)
+                                    )
+                                }
+                            }
+                        } else if (order.isPriority) {
+                            DeliveryOptionChip(deliveryOption = order.deliveryOption)
+                        }
+                    }
 
                     if (order.isScheduled) {
                         ScheduledChip(order = order)
@@ -980,38 +1016,6 @@ fun OrderCard(
                                 fontWeight = FontWeight.Bold,
                                 color = paymentColor
                             )
-                        }
-                    }
-
-                    // Delivery option chip (or INSTANT for Delivio Instant request_rider orders)
-                    if (!order.isPickUp) {
-                        if (order.serviceType.equals("request_rider", ignoreCase = true)) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFFFEF08A),
-                                modifier = Modifier.testTag("instant_chip_${order.id}")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Bolt,
-                                        contentDescription = "Instant Delivery",
-                                        tint = Color(0xFF1A1A1A),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "INSTANT",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF1A1A1A)
-                                    )
-                                }
-                            }
-                        } else {
-                            DeliveryOptionChip(deliveryOption = order.deliveryOption)
                         }
                     }
 
@@ -1141,72 +1145,90 @@ fun OrderCard(
                 }
 
                 // ==============================================================
-                // 4. RIDER STATE ("Waiting for rider", "Rider arriving")
+                // 4. RIDER STATE / RIDER ASSIGNED CARD / READY HANDOVER
                 // ==============================================================
                 if (!order.isPickUp) {
-                    val assignedRiderName = order.riderName.ifBlank { rider?.name ?: "" }
-                    val hasRider = assignedRiderName.isNotBlank() || rider != null || order.riderId.isNotBlank()
-                    val isOnAnotherDelivery = order.status == OrderStatus.ON_ANOTHER_DELIVERY ||
-                        order.riderRequest?.status?.equals("On another delivery", ignoreCase = true) == true ||
-                        order.riderRequest?.status?.equals("on_another_delivery", ignoreCase = true) == true
+                    val hasRider = order.hasAssignedRider
+                    if (order.status == OrderStatus.READY && hasRider) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        com.example.ui.components.RiderWaitingHandoverBanner(order = order)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        com.example.ui.components.RiderAssignedCard(
+                            order = order,
+                            compact = true,
+                            currentTime = currentTime
+                        )
+                    } else if (hasRider && (order.status == OrderStatus.PREPARING || order.riderId.isNotBlank())) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        com.example.ui.components.RiderAssignedCard(
+                            order = order,
+                            compact = true,
+                            currentTime = currentTime
+                        )
+                    } else {
+                        val assignedRiderName = order.effectiveRiderName
+                        val isOnAnotherDelivery = order.status == OrderStatus.ON_ANOTHER_DELIVERY ||
+                            order.riderRequest?.status?.equals("On another delivery", ignoreCase = true) == true ||
+                            order.riderRequest?.status?.equals("on_another_delivery", ignoreCase = true) == true
 
-                    val (riderBadgeBg, riderBadgeColor, riderStateLabel) = when {
-                        !hasRider -> {
-                            Triple(Color(0xFFEFF6FF), Color(0xFF1D4ED8), "Waiting for rider")
-                        }
-                        isOnAnotherDelivery -> {
-                            Triple(Color(0xFFFEF3C7), Color(0xFFB45309), "Rider is delivering another order first")
-                        }
-                        order.status == OrderStatus.RIDER_ON_THE_WAY || order.status == OrderStatus.READY -> {
-                            Triple(Color(0xFFDCFCE7), Color(0xFF15803D), "Rider arriving${if (assignedRiderName.isNotBlank()) " ($assignedRiderName)" else ""}")
-                        }
-                        else -> {
-                            Triple(Color(0xFFDBEAFE), Color(0xFF1E40AF), "Rider assigned • $assignedRiderName")
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = riderBadgeBg,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, riderBadgeColor.copy(alpha = 0.3f)),
-                        modifier = Modifier.fillMaxWidth().testTag("rider_state_strip_${order.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(
-                                    imageVector = if (!hasRider) Icons.Default.Schedule else Icons.AutoMirrored.Filled.DirectionsBike,
-                                    contentDescription = null,
-                                    tint = riderBadgeColor,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = riderStateLabel,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = riderBadgeColor
-                                )
+                        val (riderBadgeBg, riderBadgeColor, riderStateLabel) = when {
+                            !hasRider -> {
+                                Triple(Color(0xFFEFF6FF), Color(0xFF1D4ED8), "Waiting for rider")
                             }
+                            isOnAnotherDelivery -> {
+                                Triple(Color(0xFFFEF3C7), Color(0xFFB45309), "Rider is delivering another order first")
+                            }
+                            order.status == OrderStatus.RIDER_ON_THE_WAY -> {
+                                Triple(Color(0xFFDCFCE7), Color(0xFF15803D), "${order.riderStepDisplayText()}${if (assignedRiderName.isNotBlank()) " ($assignedRiderName)" else ""}")
+                            }
+                            else -> {
+                                Triple(Color(0xFFDBEAFE), Color(0xFF1E40AF), "Rider assigned • $assignedRiderName")
+                            }
+                        }
 
-                            val rPhone = order.riderPhone.ifBlank { rider?.phone ?: "" }
-                            if (hasRider && rPhone.isNotBlank()) {
-                                IconButton(
-                                    onClick = { PhoneDialer.dial(context, rPhone) },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("orders_call_rider_btn_${order.id}")
-                                ) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = riderBadgeBg,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, riderBadgeColor.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth().testTag("rider_state_strip_${order.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                                     Icon(
-                                        imageVector = Icons.Default.Phone,
-                                        contentDescription = "Call Rider",
-                                        tint = StatusOpenGreen,
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = if (!hasRider) Icons.Default.Schedule else Icons.AutoMirrored.Filled.DirectionsBike,
+                                        contentDescription = null,
+                                        tint = riderBadgeColor,
+                                        modifier = Modifier.size(15.dp)
                                     )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = riderStateLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = riderBadgeColor
+                                    )
+                                }
+
+                                val rPhone = order.effectiveRiderPhone
+                                if (hasRider && rPhone.isNotBlank()) {
+                                    IconButton(
+                                        onClick = { PhoneDialer.dial(context, rPhone) },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("orders_call_rider_btn_${order.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Phone,
+                                            contentDescription = "Call Rider",
+                                            tint = StatusOpenGreen,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

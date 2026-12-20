@@ -45,6 +45,7 @@ fun OrderDetailScreen(
     onBack: () -> Unit,
     onAccept: (Order) -> Unit,
     onReject: (Order) -> Unit,
+    onCancel: (Order) -> Unit = {},
     onSetReady: (Order) -> Unit,
     onRequestRider: (Order) -> Unit = {},
     onPrintReceipt: (Order) -> Unit,
@@ -61,6 +62,7 @@ fun OrderDetailScreen(
     val customColors = LocalDelivioColors.current
 
     var showConfirmPickedUpDialog by remember { mutableStateOf(false) }
+    var showConfirmCancelDialog by remember { mutableStateOf(false) }
 
     if (showConfirmPickedUpDialog) {
         AlertDialog(
@@ -88,9 +90,45 @@ fun OrderDetailScreen(
         )
     }
 
-    val assignedRiderName = order.riderName.ifBlank { order.riderRequest?.rider?.name ?: "" }
-    val hasRiderAssigned = !order.isPickUp && (assignedRiderName.isNotBlank() || order.riderRequest?.rider != null || order.riderId.isNotBlank())
-    val rider = if (!order.isPickUp) order.riderRequest?.rider else null
+    val hasRiderAssigned = order.hasAssignedRider
+
+    if (showConfirmCancelDialog) {
+        AlertDialog(
+            onDismissRequest = { showConfirmCancelDialog = false },
+            title = {
+                Text(
+                    if (hasRiderAssigned) "A rider is already on the way" else "Cancel Order?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    if (hasRiderAssigned) {
+                        "A rider is already on the way for order ${order.formattedOrderNumber}. Are you sure you want to cancel it? The rider will be released automatically."
+                    } else {
+                        "Are you sure you want to cancel order ${order.formattedOrderNumber}?"
+                    }
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmCancelDialog = false
+                        onCancel(order)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("detail_confirm_cancel_order_btn")
+                ) {
+                    Text(if (hasRiderAssigned) "Cancel Anyway" else "Cancel Order")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmCancelDialog = false }) {
+                    Text("Back")
+                }
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -122,7 +160,7 @@ fun OrderDetailScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 ScheduledChip(order = order)
                             }
-                            if (!order.isPickUp) {
+                            if (!order.isPickUp && order.isPriority) {
                                 Spacer(modifier = Modifier.width(6.dp))
                                 DeliveryOptionChip(deliveryOption = order.deliveryOption)
                             }
@@ -434,6 +472,11 @@ fun OrderDetailScreen(
                         )
                     }
                 }
+            }
+
+            // Ready handover banner when a rider is assigned
+            if (order.status == OrderStatus.READY && !order.isPickUp && hasRiderAssigned) {
+                com.example.ui.components.RiderWaitingHandoverBanner(order = order)
             }
 
             // Status Timeline Card
@@ -754,107 +797,30 @@ fun OrderDetailScreen(
                 }
             }
 
-            // Rider Contact Info Card (Delivery only; stays visible in Ready tab until Delivered)
+            // Rider Assigned Card (Delivery only; stays visible in Preparing and Ready until Delivered)
             if (!order.isPickUp && hasRiderAssigned) {
-                val rPhone = order.riderPhone.ifBlank { rider?.phone ?: "" }
-                val isOnAnotherDelivery = order.status == OrderStatus.ON_ANOTHER_DELIVERY ||
-                    order.riderRequest?.status?.equals("On another delivery", ignoreCase = true) == true ||
-                    order.riderRequest?.status?.equals("on_another_delivery", ignoreCase = true) == true
-                val currentRiderStatus = order.riderRequest?.status ?: when {
-                    isOnAnotherDelivery -> "On another delivery"
-                    order.status == OrderStatus.RIDER_ON_THE_WAY -> "On the way"
-                    else -> "Rider assigned"
-                }
-                val vehicleAndPlate = order.riderVehicle?.ifBlank { null }
-                    ?: rider?.vehiclePlate?.ifBlank { null }
-                    ?: "Motorcycle"
+                com.example.ui.components.RiderAssignedCard(
+                    order = order,
+                    compact = false,
+                    currentTime = currentTime,
+                    onRequestRiderAgain = onRequestRiderAgain
+                )
+            }
 
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.fillMaxWidth()
+            // Cancel Order action for active Preparing / Ready orders
+            if (order.status == OrderStatus.PREPARING || order.status == OrderStatus.READY) {
+                OutlinedButton(
+                    onClick = { showConfirmCancelDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("detail_cancel_order_btn")
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(customColors.accentTint),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.DirectionsBike,
-                                        contentDescription = "Rider",
-                                        tint = customColors.accent,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = assignedRiderName.ifBlank { "Delivery Rider" },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = vehicleAndPlate,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "Status: $currentRiderStatus",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = customColors.accent
-                                    )
-                                    if (isOnAnotherDelivery) {
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "Rider is delivering another order first",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Rider Call Button
-                            if (rPhone.isNotBlank()) {
-                                FilledIconButton(
-                                    onClick = { PhoneDialer.dial(context, rPhone) },
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = StatusOpenGreen,
-                                        contentColor = Color.White
-                                    ),
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .testTag("call_rider_btn")
-                                ) {
-                                    Icon(Icons.Default.Phone, contentDescription = "Call Rider")
-                                }
-                            }
-                        }
-
-                        if (order.canRequestRiderAgain(currentTime)) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedButton(
-                                onClick = { onRequestRiderAgain(order) },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth().height(42.dp)
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Request rider again", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Cancel Order", fontWeight = FontWeight.Bold)
                 }
             }
 

@@ -234,14 +234,27 @@ object OrderDocumentParser {
         val rName = (safeString(data["riderName"]) ?: safeString(riderMap["name"]) ?: "").trim()
         val rPhone = (safeString(data["riderPhone"]) ?: safeString(riderMap["phone"]) ?: "").trim()
         val rPlate = (safeString(data["riderVehiclePlate"])
+            ?: safeString(data["riderPlate"])
             ?: safeString(riderMap["vehiclePlate"])
             ?: safeString(riderMap["plateNumber"])
             ?: safeString(riderMap["plate"])
             ?: "").trim()
         val rVehType = (safeString(data["riderVehicle"])
+            ?: safeString(data["riderVehicleType"])
             ?: safeString(riderMap["vehicleType"])
             ?: safeString(riderMap["vehicle"])
-            ?: "Motorcycle").trim()
+            ?: "").trim()
+        val rPhotoUrl = (safeString(data["riderPhotoUrl"])
+            ?: safeString(data["riderPhoto"])
+            ?: safeString(riderMap["photoUrl"])
+            ?: safeString(riderMap["photo"])
+            ?: safeString(riderMap["avatarUrl"])
+            ?: safeString(riderMap["imageUrl"])
+            ?: "").trim()
+        val rawRiderStep = (safeString(data["riderStep"])
+            ?: safeString(riderMap["riderStep"])
+            ?: safeString(riderMap["step"])
+            ?: "").trim()
 
         val riderLocMap = safeMap(data["riderLocation"])
         val riderLoc = if (riderLocMap.isNotEmpty()) {
@@ -269,15 +282,29 @@ object OrderDocumentParser {
         }
         val effRiderVehicleType = rVehType.ifBlank {
             (safeString(reqRiderMap["vehicleType"]) ?: safeString(reqRiderMap["vehicle"]) ?: "Motorcycle").trim()
+        }.ifBlank { "Motorcycle" }
+        val effRiderPhotoUrl = rPhotoUrl.ifBlank {
+            (safeString(reqRiderMap["photoUrl"])
+                ?: safeString(reqRiderMap["photo"])
+                ?: safeString(reqRiderMap["avatarUrl"])
+                ?: safeString(reqRiderMap["imageUrl"])
+                ?: "").trim()
         }
+        val effRiderStep = rawRiderStep.ifBlank {
+            (safeString(reqRiderMap["riderStep"])
+                ?: safeString(reqRiderMap["step"])
+                ?: safeString(reqMap["riderStep"])
+                ?: "").trim()
+        }.lowercase()
 
         val rider = if (effRiderName.isNotBlank() || effRiderId.isNotBlank()) {
             Rider(
                 id = effRiderId,
                 name = effRiderName.ifBlank { "Rider" },
                 phone = effRiderPhone,
-                vehiclePlate = effRiderPlate.ifBlank { effRiderVehicleType },
-                vehicleType = effRiderVehicleType.ifBlank { "Motorcycle" }
+                vehiclePlate = effRiderPlate,
+                vehicleType = effRiderVehicleType,
+                photoUrl = effRiderPhotoUrl
             )
         } else null
 
@@ -375,7 +402,7 @@ object OrderDocumentParser {
         val origTotalVal = safeDouble(data["originalTotal"])
         val cashCollectVal = safeDouble(data["cashToCollect"]) ?: safeDouble(data["codAmount"])
         val walletAdjustVal = safeDouble(data["walletAdjustDue"])
-        val riderVehDisplay = effRiderPlate.ifBlank { effRiderVehicleType }.ifBlank { rVehType }
+        val riderVehDisplay = effRiderVehicleType.ifBlank { "Motorcycle" }
 
         val origItemsRaw = safeList(data["originalItems"])
         val origItems = origItemsRaw.mapIndexedNotNull { idx, itemObj ->
@@ -460,10 +487,10 @@ object OrderDocumentParser {
             ?: safeString(deliveryMap["option"])
             ?: "").trim()
         val delOptVal = when {
-            delOptRaw.contains("saver", ignoreCase = true) -> "Saver"
-            delOptRaw.contains("standard", ignoreCase = true) -> "Standard"
-            delOptRaw.contains("priority", ignoreCase = true) -> "Priority"
-            else -> "Priority"
+            delOptRaw.equals("priority", ignoreCase = true) -> "Priority"
+            delOptRaw.equals("saver", ignoreCase = true) -> "Saver"
+            delOptRaw.equals("standard", ignoreCase = true) -> "Standard"
+            else -> "Standard"
         }
 
         val dispatchMap = safeMap(data["dispatch"])
@@ -560,6 +587,9 @@ object OrderDocumentParser {
             cashToCollect = cashCollectVal,
             walletAdjustDue = walletAdjustVal,
             riderVehicle = riderVehDisplay,
+            riderPlate = effRiderPlate,
+            riderPhotoUrl = effRiderPhotoUrl,
+            riderStep = effRiderStep,
             note = (safeString(data["note"]) ?: safeString(data["riderNote"]) ?: safeString(dropoffMap["note"]) ?: safeString(data["notes"]) ?: "").trim(),
             feesRaw = feesMap,
             rawJson = rawJsonStr,

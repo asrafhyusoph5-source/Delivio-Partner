@@ -2606,7 +2606,7 @@ class MerchantRepository private constructor(context: Context) {
             OrderStatus.COMPLETED
         )
 
-        val data = mutableMapOf<String, Any>(
+        val data = mapOf<String, Any>(
             "status" to PlatformOrderStatuses.PREPARING,
             "statusHistory" to FieldValue.arrayUnion(
                 mapOf(
@@ -2614,20 +2614,8 @@ class MerchantRepository private constructor(context: Context) {
                     "at" to Timestamp.now()
                 )
             ),
-            "prepMinutes" to prepMinutes,
-            "acceptedAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp()
         )
-
-        // For Delivery and Scheduled orders, Accept writes riderRequest {status "Searching", requestedAt, auto true, feePayer "customer"} in one update. Pick Up orders get no riderRequest.
-        if (!isPickUp) {
-            data["riderRequest"] = mapOf(
-                "status" to "Searching",
-                "requestedAt" to Timestamp.now(),
-                "auto" to true,
-                "feePayer" to "customer"
-            )
-        }
 
         db.collection("orders").document(orderId).update(data)
             .addOnSuccessListener {
@@ -2859,15 +2847,14 @@ class MerchantRepository private constructor(context: Context) {
                         else -> null
                     }
 
-                    val delOptRaw = (doc.getString("deliveryOption")
-                        ?: ((doc.get("delivery") as? Map<*, *>)?.get("option") as? String)
-                        ?: (doc.get("deliveryOption") as? String)
+                    val delOptRaw = (OrderDocumentParser.safeString(doc.get("deliveryOption"))
+                        ?: OrderDocumentParser.safeString((doc.get("delivery") as? Map<*, *>)?.get("option"))
                         ?: "").trim()
                     val delOptVal = when {
-                        delOptRaw.contains("saver", ignoreCase = true) -> "Saver"
-                        delOptRaw.contains("standard", ignoreCase = true) -> "Standard"
-                        delOptRaw.contains("priority", ignoreCase = true) -> "Priority"
-                        else -> "Priority"
+                        delOptRaw.equals("priority", ignoreCase = true) -> "Priority"
+                        delOptRaw.equals("saver", ignoreCase = true) -> "Saver"
+                        delOptRaw.equals("standard", ignoreCase = true) -> "Standard"
+                        else -> "Standard"
                     }
 
                     val dispatchMap = doc.get("dispatch") as? Map<*, *>
@@ -2876,7 +2863,8 @@ class MerchantRepository private constructor(context: Context) {
                         ?: FormatUtils.parseInt(doc.get("holdMinutes"))
                     val dispatchHoldMinutesVal = holdMinsParsed ?: if (delOptVal == "Standard" || delOptVal == "Saver") 5 else 0
 
-                    val rawOrderNum = doc.getString("orderNumber") ?: doc.getString("orderRef")
+                    val rawOrderNum = OrderDocumentParser.safeString(doc.get("orderNumber"))
+                        ?: OrderDocumentParser.safeString(doc.get("orderRef"))
                     val orderNum = if (!rawOrderNum.isNullOrBlank()) {
                         val clean = if (rawOrderNum.startsWith("#")) rawOrderNum.removePrefix("#").trim() else rawOrderNum.trim()
                         "#$clean"
@@ -2884,10 +2872,26 @@ class MerchantRepository private constructor(context: Context) {
                         "#" + (if (doc.id.length >= 6) doc.id.takeLast(6).uppercase() else doc.id.uppercase())
                     }
 
+                    val riderMapDoc = doc.get("rider") as? Map<*, *>
+                    val freshRiderStep = (OrderDocumentParser.safeString(doc.get("riderStep"))
+                        ?: OrderDocumentParser.safeString(riderMapDoc?.get("riderStep"))
+                        ?: OrderDocumentParser.safeString(riderMapDoc?.get("step"))
+                        ?: "").trim().lowercase()
+                    val freshRiderPhoto = (OrderDocumentParser.safeString(doc.get("riderPhotoUrl"))
+                        ?: OrderDocumentParser.safeString(doc.get("riderPhoto"))
+                        ?: OrderDocumentParser.safeString(riderMapDoc?.get("photoUrl"))
+                        ?: OrderDocumentParser.safeString(riderMapDoc?.get("photo"))
+                        ?: "").trim()
+                    val freshRiderPlate = (OrderDocumentParser.safeString(doc.get("riderVehiclePlate"))
+                        ?: OrderDocumentParser.safeString(doc.get("riderPlate"))
+                        ?: OrderDocumentParser.safeString(riderMapDoc?.get("vehiclePlate"))
+                        ?: OrderDocumentParser.safeString(riderMapDoc?.get("plate"))
+                        ?: "").trim()
+
                     val existing = _orders.value.find { it.id == orderId }
                     val updated = (existing ?: Order(
                         id = doc.id,
-                        merchantId = doc.getString("merchantId") ?: _merchantId.value ?: "",
+                        merchantId = OrderDocumentParser.safeString(doc.get("merchantId")) ?: _merchantId.value ?: "",
                         orderNumber = orderNum,
                         status = orderStatus
                     )).copy(
@@ -2897,6 +2901,9 @@ class MerchantRepository private constructor(context: Context) {
                         readyAt = readyAtVal ?: existing?.readyAt,
                         deliveryOption = delOptVal,
                         dispatchHoldMinutes = dispatchHoldMinutesVal,
+                        riderStep = freshRiderStep.ifBlank { existing?.riderStep ?: "" },
+                        riderPhotoUrl = freshRiderPhoto.ifBlank { existing?.riderPhotoUrl ?: "" },
+                        riderPlate = freshRiderPlate.ifBlank { existing?.riderPlate ?: "" },
                         isSplitChild = false,
                         splitOut = hasSplitOut
                     )

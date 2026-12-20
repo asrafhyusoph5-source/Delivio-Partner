@@ -12,15 +12,21 @@ import org.junit.Test
 class OrderDeliveryOptionTest {
 
     @Test
-    fun testDeliveryOptionDefaultsToPriority() {
+    fun testDeliveryOptionDefaultsToStandard() {
         val orderEmpty = Order(deliveryOption = "")
-        assertEquals("Priority", orderEmpty.deliveryOptionDisplay)
+        assertEquals("Standard", orderEmpty.deliveryOptionDisplay)
 
         val orderBlank = Order(deliveryOption = "   ")
-        assertEquals("Priority", orderBlank.deliveryOptionDisplay)
+        assertEquals("Standard", orderBlank.deliveryOptionDisplay)
+
+        val orderUnknown = Order(deliveryOption = "express")
+        assertEquals("Standard", orderUnknown.deliveryOptionDisplay)
 
         val orderPriority = Order(deliveryOption = "priority")
         assertEquals("Priority", orderPriority.deliveryOptionDisplay)
+
+        val orderPriorityUpper = Order(deliveryOption = "PRIORITY")
+        assertEquals("Priority", orderPriorityUpper.deliveryOptionDisplay)
 
         val orderStandard = Order(deliveryOption = "Standard")
         assertEquals("Standard", orderStandard.deliveryOptionDisplay)

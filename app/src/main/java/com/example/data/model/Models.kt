@@ -153,6 +153,7 @@ data class Rider(
     val phone: String = "",
     val vehiclePlate: String = "",
     val vehicleType: String = "Motorcycle",
+    val photoUrl: String = "",
     val rating: Double = 5.0,
     val etaMinutes: Int = 5,
     val avatarEmoji: String = "🛵"
@@ -298,12 +299,15 @@ data class Order(
     val cashToCollect: Double? = null,
     val walletAdjustDue: Double? = null,
     val riderVehicle: String = "",
+    val riderPlate: String = "",
+    val riderPhotoUrl: String = "",
+    val riderStep: String = "",
     val note: String = "",
     val feesRaw: Map<String, Any?> = emptyMap(),
     val rawJson: String = "",
     val acceptedAt: Long? = null,
     val readyAt: Long? = null,
-    val deliveryOption: String = "Priority",
+    val deliveryOption: String = "Standard",
     val dispatchHoldMinutes: Int = 0,
     val isSplitChild: Boolean = false,
     val splitOut: Boolean = false,
@@ -532,11 +536,55 @@ data class Order(
                 riderRequest?.status?.equals("Rider assigned", ignoreCase = true) == true ||
                 riderRequest?.status?.equals("Assigned", ignoreCase = true) == true
 
+    val hasAssignedRider: Boolean
+        get() = !isPickUp && (
+            riderId.isNotBlank() ||
+                rider?.id?.isNotBlank() == true ||
+                riderRequest?.rider?.id?.isNotBlank() == true ||
+                riderName.isNotBlank() ||
+                riderRequest?.rider?.name?.isNotBlank() == true
+        )
+
+    val effectiveRiderName: String
+        get() = riderName.ifBlank { rider?.name ?: riderRequest?.rider?.name ?: "" }.trim()
+
+    val effectiveRiderPhone: String
+        get() = riderPhone.ifBlank { rider?.phone ?: riderRequest?.rider?.phone ?: "" }.trim()
+
+    val effectiveRiderPhotoUrl: String
+        get() = riderPhotoUrl.ifBlank { rider?.photoUrl ?: riderRequest?.rider?.photoUrl ?: "" }.trim()
+
+    val effectiveRiderVehicle: String
+        get() = rider?.vehicleType?.ifBlank { null }
+            ?: riderRequest?.rider?.vehicleType?.ifBlank { null }
+            ?: riderVehicle.ifBlank { "Motorcycle" }
+
+    val effectiveRiderPlate: String
+        get() = riderPlate.ifBlank { rider?.vehiclePlate ?: riderRequest?.rider?.vehiclePlate ?: "" }.trim()
+
+    val isPriority: Boolean
+        get() = deliveryOptionDisplay.equals("Priority", ignoreCase = true)
+
+    fun riderStepDisplayText(): String {
+        val normStep = riderStep.trim().lowercase()
+        val isOnAnother = status == OrderStatus.ON_ANOTHER_DELIVERY ||
+            riderRequest?.status?.equals("On another delivery", ignoreCase = true) == true ||
+            riderRequest?.status?.equals("on_another_delivery", ignoreCase = true) == true
+        return when {
+            normStep == "at_merchant" -> "Rider has arrived"
+            normStep == "to_merchant" -> "Rider is on the way to your shop"
+            isOnAnother -> "Rider is delivering another order first"
+            status == OrderStatus.RIDER_ON_THE_WAY -> "Rider is on the way to your shop"
+            else -> "Rider assigned"
+        }
+    }
+
     val deliveryOptionDisplay: String
         get() = when {
-            deliveryOption.contains("saver", ignoreCase = true) -> "Saver"
-            deliveryOption.contains("standard", ignoreCase = true) -> "Standard"
-            else -> "Priority" // missing or anything else defaults to Priority
+            deliveryOption.trim().equals("priority", ignoreCase = true) -> "Priority"
+            deliveryOption.trim().equals("saver", ignoreCase = true) -> "Saver"
+            deliveryOption.trim().equals("standard", ignoreCase = true) -> "Standard"
+            else -> "Standard" // missing or unknown defaults to Standard
         }
 
     val effectiveHoldMinutes: Int

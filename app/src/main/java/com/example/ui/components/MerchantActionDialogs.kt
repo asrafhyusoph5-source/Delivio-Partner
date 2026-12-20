@@ -41,12 +41,41 @@ fun RejectOrderDialog(
         "Other operational issue"
     )
     var selectedReason by remember { mutableStateOf(reasons.first()) }
+    val hasRider = order.hasAssignedRider
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Reject Order ${order.formattedOrderNumber}") },
+        title = {
+            Text(
+                if (hasRider) "A rider is already on the way"
+                else "Reject Order ${order.formattedOrderNumber}"
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hasRider) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("reject_rider_warning_banner")
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "A rider is already on the way",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = "Rejecting order ${order.formattedOrderNumber} will release the assigned rider automatically.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
                 Text("Please specify why you are declining this order:", style = MaterialTheme.typography.bodySmall)
                 reasons.forEach { reason ->
                     Row(
@@ -69,9 +98,10 @@ fun RejectOrderDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(selectedReason) },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.testTag("confirm_reject_order_btn")
             ) {
-                Text("Confirm Rejection", fontWeight = FontWeight.Bold)
+                Text(if (hasRider) "Reject Anyway" else "Confirm Rejection", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
